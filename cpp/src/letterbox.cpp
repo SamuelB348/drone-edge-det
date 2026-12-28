@@ -1,0 +1,23 @@
+#include "letterbox.hpp"
+#include <algorithm>
+#include <opencv2/core.hpp>
+#include <opencv2/imgproc.hpp>
+
+Image_and_scale letterbox(const cv::Mat& image, int target) {
+    CV_Assert(!image.empty() && target > 0);
+
+    cv::Mat resized_image;
+    const int image_width = image.cols;
+    const int image_height = image.rows;
+    const int longest_side = std::max(image_width, image_height);
+    const float scale = static_cast<float>(target) / longest_side;
+    const int new_width = target * image_width / longest_side;
+    const int new_height = target * image_height / longest_side;
+
+    cv::resize(image, resized_image, cv::Size(new_width, new_height));
+
+    cv::Mat padded_image(target, target, image.type(), cv::Scalar(114, 114, 114));
+    cv::Rect roi(0, 0, new_width, new_height);
+    resized_image.copyTo(padded_image(roi));
+    return Image_and_scale{padded_image, scale};
+}

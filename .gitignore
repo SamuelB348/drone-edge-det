@@ -7,6 +7,7 @@ data/
 *.pth
 *.onnx
 *.engine
+.vscode/
 
 # Personal working notes, not for the public repo
 CLAUDE.md
