@@ -3,6 +3,7 @@
 #include <opencv2/core.hpp>
 #include <opencv2/imgproc.hpp>
 
+
 Image_and_scale letterbox(const cv::Mat& image, int target) {
     CV_Assert(!image.empty() && target > 0);
 
@@ -20,4 +21,9 @@ Image_and_scale letterbox(const cv::Mat& image, int target) {
     cv::Rect roi(0, 0, new_width, new_height);
     resized_image.copyTo(padded_image(roi));
     return Image_and_scale{padded_image, scale};
+}
+
+
+cv::Rect2f unscale_bbox(const cv::Rect2f& bbox, float scale) {
+    return cv::Rect2f(bbox.x / scale, bbox.y / scale, bbox.width / scale, bbox.height / scale);
 }
