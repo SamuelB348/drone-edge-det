@@ -11,15 +11,21 @@ find_package(onnxruntime REQUIRED)
 
 enable_testing()
 
-add_library(letterbox src/letterbox.cpp)
-target_include_directories(letterbox PUBLIC include/)
-target_link_libraries(letterbox PUBLIC ${OpenCV_LIBS})
-target_compile_options(letterbox PRIVATE -Wall -Wextra)
+add_library(detection 
+    src/letterbox.cpp
+    src/preprocess.cpp
+)
+target_include_directories(detection PUBLIC include/)
+target_link_libraries(detection PUBLIC ${OpenCV_LIBS})
+target_compile_options(detection PRIVATE -Wall -Wextra)
 
 include(GoogleTest)
-add_executable(test_letterbox tests/test_letterbox.cpp)
-target_link_libraries(test_letterbox PRIVATE GTest::gtest GTest::gtest_main letterbox)
-gtest_discover_tests(test_letterbox)
+add_executable(unit_tests 
+    tests/test_letterbox.cpp
+    tests/test_preprocess.cpp
+)
+target_link_libraries(unit_tests PRIVATE GTest::gtest GTest::gtest_main detection)
+gtest_discover_tests(unit_tests)
 
 add_executable(inspect_model src/inspect_model.cpp)
 target_link_libraries(inspect_model PRIVATE onnxruntime::onnxruntime)
