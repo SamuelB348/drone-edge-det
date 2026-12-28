@@ -1,6 +1,10 @@
 cmake_minimum_required(VERSION 3.16)
 project(drone-edge-det CXX)
 
+if(NOT CMAKE_BUILD_TYPE)
+    set(CMAKE_BUILD_TYPE Release)
+endif()
+
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_EXTENSIONS OFF)
@@ -14,16 +18,21 @@ enable_testing()
 add_library(detection 
     src/letterbox.cpp
     src/preprocess.cpp
+    src/decode.cpp
+    src/nms.cpp
 )
 target_include_directories(detection PUBLIC include/)
 target_link_libraries(detection PUBLIC ${OpenCV_LIBS})
-target_compile_options(detection PRIVATE -Wall -Wextra)
+target_compile_options(detection PRIVATE -Wall -Wextra -Wconversion)
 
 include(GoogleTest)
 add_executable(unit_tests 
     tests/test_letterbox.cpp
     tests/test_preprocess.cpp
+    tests/test_decode.cpp
+    tests/test_nms.cpp
 )
+
 target_link_libraries(unit_tests PRIVATE GTest::gtest GTest::gtest_main detection)
 gtest_discover_tests(unit_tests)
 
