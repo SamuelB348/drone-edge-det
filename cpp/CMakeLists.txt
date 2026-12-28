@@ -31,5 +31,9 @@ add_executable(inspect_model src/inspect_model.cpp)
 target_link_libraries(inspect_model PRIVATE onnxruntime::onnxruntime)
 target_compile_options(inspect_model PRIVATE -Wall -Wextra)
 
+add_executable(detect src/detect.cpp)
+target_link_libraries(detect PRIVATE detection onnxruntime::onnxruntime)
+target_compile_options(detect PRIVATE -Wall -Wextra)
+
 
 

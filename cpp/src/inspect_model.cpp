@@ -21,9 +21,9 @@ int main(int argc, char* argv[]) {
     Ort::Env env(ORT_LOGGING_LEVEL_WARNING, "inspect_model");
     Ort::SessionOptions session_options;
     Ort::Session session(env, model_path, session_options);
+
     std::vector<int64_t> input_shape = session.GetInputTypeInfo(0).GetTensorTypeAndShapeInfo().GetShape();
     std::vector<int64_t> output_shape = session.GetOutputTypeInfo(0).GetTensorTypeAndShapeInfo().GetShape();
-
     print_shape("Input", input_shape);
     print_shape("Output", output_shape);
 
