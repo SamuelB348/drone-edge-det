@@ -27,8 +27,11 @@ int main(int argc, char* argv[]) {
         std::cerr << "Could not read " << input_path << "\n";
         return 1;
     }
-    DetectionConfig config = {
-        80,      // num_classes
+    const auto output_shape = session.GetOutputTypeInfo(0).GetTensorTypeAndShapeInfo().GetShape();
+    const int num_classes = static_cast<int>(output_shape[2]) - 5;   // 85 -> 80, 15 -> 10
+
+    const DetectionConfig config = {
+        num_classes,
         640,     // input_size
         0.3f,    // detection_threshold
         0.45f    // nms_iou_threshold

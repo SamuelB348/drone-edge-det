@@ -23,8 +23,11 @@ int main(int argc, char* argv[]) {
     Ort::SessionOptions session_options;
     Ort::Session session(env, model_path, session_options);
 
+    const auto output_shape = session.GetOutputTypeInfo(0).GetTensorTypeAndShapeInfo().GetShape();
+    const int num_classes = static_cast<int>(output_shape[2]) - 5;   // 85 -> 80, 15 -> 10
+
     const DetectionConfig config = {
-        80,      // num_classes
+        num_classes,
         640,     // input_size
         0.01f,    // detection_threshold
         0.65f    // nms_iou_threshold
