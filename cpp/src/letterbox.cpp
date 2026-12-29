@@ -29,6 +29,6 @@ cv::Rect2f unscale_bbox(const cv::Rect2f& bbox, float scale) {
 }
 
 cv::Rect2f clip_bbox(const cv::Rect2f& bbox, const cv::Size& image_size) {
-    const cv::Rect2f temp_image(0.0f, 0.0f, static_cast<float>(image_size.width), static_cast<float>(image_size.height));
-    return bbox & temp_image;
+    const cv::Rect2f image_rect(0.0f, 0.0f, static_cast<float>(image_size.width), static_cast<float>(image_size.height));
+    return bbox & image_rect;
 }
