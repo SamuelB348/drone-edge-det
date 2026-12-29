@@ -23,7 +23,6 @@ Image_and_scale letterbox(const cv::Mat& image, int target) {
     return Image_and_scale{padded_image, scale};
 }
 
-
 cv::Rect2f unscale_bbox(const cv::Rect2f& bbox, float scale) {
     return cv::Rect2f(bbox.x / scale, bbox.y / scale, bbox.width / scale, bbox.height / scale);
 }
