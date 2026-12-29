@@ -9,3 +9,5 @@ struct Image_and_scale {
 Image_and_scale letterbox(const cv::Mat& image, int target);
 
 cv::Rect2f unscale_bbox(const cv::Rect2f& bbox, float scale);
+
+cv::Rect2f clip_bbox(const cv::Rect2f& bbox, const cv::Size& image_size);

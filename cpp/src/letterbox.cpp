@@ -27,3 +27,8 @@ Image_and_scale letterbox(const cv::Mat& image, int target) {
 cv::Rect2f unscale_bbox(const cv::Rect2f& bbox, float scale) {
     return cv::Rect2f(bbox.x / scale, bbox.y / scale, bbox.width / scale, bbox.height / scale);
 }
+
+cv::Rect2f clip_bbox(const cv::Rect2f& bbox, const cv::Size& image_size) {
+    const cv::Rect2f temp_image(0.0f, 0.0f, static_cast<float>(image_size.width), static_cast<float>(image_size.height));
+    return bbox & temp_image;
+}

@@ -42,3 +42,16 @@ TEST(UnscaleBbox, DividesCoordinatesByScale) {
     EXPECT_FLOAT_EQ(unscaled_bbox.width, 15.0f);
     EXPECT_FLOAT_EQ(unscaled_bbox.height, 20.0f);
 }
+
+TEST(ClipBbox, CutsThePartOutsideTheImage) {
+    const cv::Rect2f clipped = clip_bbox(cv::Rect2f(-2.0f, 10.0f, 20.0f, 10.0f), cv::Size(100, 50));
+    EXPECT_FLOAT_EQ(clipped.x, 0.0f);
+    EXPECT_FLOAT_EQ(clipped.y, 10.0f);
+    EXPECT_FLOAT_EQ(clipped.width, 18.0f);
+    EXPECT_FLOAT_EQ(clipped.height, 10.0f);
+}
+
+TEST(ClipBbox, BoxOutsideTheImageHasNoArea) {
+    const cv::Rect2f clipped = clip_bbox(cv::Rect2f(200.0f, 200.0f, 10.0f, 10.0f), cv::Size(100, 50));
+    EXPECT_FLOAT_EQ(clipped.area(), 0.0f);
+}
