@@ -2,3 +2,5 @@ numpy
 pillow
 pycocotools
 pytest
+opencv-python-headless
+onnxruntime

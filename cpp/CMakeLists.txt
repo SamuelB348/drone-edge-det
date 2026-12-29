@@ -52,5 +52,9 @@ add_executable(detect src/detect.cpp)
 target_link_libraries(detect PRIVATE detection onnx_backend)
 target_compile_options(detect PRIVATE -Wall -Wextra)
 
+add_executable(evaluate_folder src/evaluate_folder.cpp)
+target_link_libraries(evaluate_folder PRIVATE detection onnx_backend)
+target_compile_options(evaluate_folder PRIVATE -Wall -Wextra)
+
 
 
