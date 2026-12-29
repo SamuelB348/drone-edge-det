@@ -1,5 +1,11 @@
 #pragma once
 #include <opencv2/core.hpp>
 #include <vector>
+#include "config.hpp"
 
-std::vector<float> hwc_to_chw(const cv::Mat& img);
+struct PreprocessResult {
+    std::vector<float> channels;
+    float scale;
+};
+
+PreprocessResult preprocess(const cv::Mat& input_image, const DetectionConfig& config);

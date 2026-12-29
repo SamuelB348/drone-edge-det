@@ -1,6 +1,6 @@
 #include <gtest/gtest.h>
 #include <vector>
-#include "preprocess.hpp"
+#include "channels.hpp"
 
 TEST(ProcessChannels, StoresChannelsOneAfterTheOther) {
     // 2 rows x 3 columns, each pixel is (B, G, R)

@@ -15,22 +15,30 @@ find_package(onnxruntime REQUIRED)
 
 enable_testing()
 
-add_library(detection 
+add_library(detection
     src/letterbox.cpp
+    src/channels.cpp
     src/preprocess.cpp
     src/decode.cpp
     src/nms.cpp
+    src/postprocess.cpp
 )
 target_include_directories(detection PUBLIC include/)
 target_link_libraries(detection PUBLIC ${OpenCV_LIBS})
 target_compile_options(detection PRIVATE -Wall -Wextra -Wconversion)
 
+add_library(onnx_backend src/run_model.cpp)
+target_include_directories(onnx_backend PUBLIC include/)
+target_link_libraries(onnx_backend PUBLIC onnxruntime::onnxruntime)
+target_compile_options(onnx_backend PRIVATE -Wall -Wextra -Wconversion)
+
 include(GoogleTest)
 add_executable(unit_tests 
     tests/test_letterbox.cpp
-    tests/test_preprocess.cpp
+    tests/test_channels.cpp
     tests/test_decode.cpp
     tests/test_nms.cpp
+    tests/test_postprocess.cpp
 )
 
 target_link_libraries(unit_tests PRIVATE GTest::gtest GTest::gtest_main detection)
@@ -41,7 +49,7 @@ target_link_libraries(inspect_model PRIVATE onnxruntime::onnxruntime)
 target_compile_options(inspect_model PRIVATE -Wall -Wextra)
 
 add_executable(detect src/detect.cpp)
-target_link_libraries(detect PRIVATE detection onnxruntime::onnxruntime)
+target_link_libraries(detect PRIVATE detection onnx_backend)
 target_compile_options(detect PRIVATE -Wall -Wextra)
 
 
