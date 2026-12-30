@@ -24,6 +24,24 @@ VisDrone validation set (548 images), 640×640 input, FP32.
 | YOLOX-S | VisDrone, 50 epochs | 19.77 | 35.49 | 10.76 | 29.67 | **44.66** |
 | YOLOX-S + P2 | VisDrone, 50 epochs | **20.67** | **38.23** | **11.82** | **30.37** | 41.75 |
 
+### INT8 quantisation
+
+| Model | Precision | AP | AP50 | AP_S | AP_M | AP_L |
+|---|---|---:|---:|---:|---:|---:|
+| YOLOX-S | FP32 | 19.77 | 35.49 | 10.76 | 29.67 | 44.66 |
+| YOLOX-S | INT8 | 19.45 | 35.04 | 10.59 | 29.21 | 45.77 |
+| YOLOX-S + P2 | FP32 | 20.67 | 38.23 | 11.82 | 30.37 | 41.75 |
+| YOLOX-S + P2 | INT8 | 20.20 | 37.57 | 11.53 | 29.86 | 41.01 |
+
+**Most of P2's gain on small objects survives INT8:** +0.94 AP_S, against +1.06 in FP32.
+
+Quantising every convolution cost 1.09 AP (1.35 with P2). Most of that came from the layers
+that output the box coordinates. Leaving only those in FP32, less than 0.1% of the
+convolution operations, brings the loss down to 0.32 AP (0.47 with P2).
+
+Calibrated on 300 training images with ModelOpt's entropy method. This setting was chosen
+on the validation set, among four.
+
 **The P2 head adds 1.06 points of AP_S (+10%), but costs 2.91 points on large objects.**
 Both models were trained once, with the same settings, so part of these gaps may be due to
 chance.
