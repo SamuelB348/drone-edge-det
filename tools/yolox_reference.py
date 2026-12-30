@@ -32,8 +32,10 @@ def preprocess(image, size):
 
 def decode(output, size):
     """Return boxes as x1, y1, x2, y2 in the network input, scores and classes."""
+    has_p2 = len(output) != sum((size // s) ** 2 for s in STRIDES)
+    level_strides = STRIDES + (4,) if has_p2 else STRIDES
     grids, strides = [], []
-    for stride in STRIDES:
+    for stride in level_strides:
         n = size // stride
         rows, cols = np.mgrid[:n, :n]
         grids.append(np.stack([cols, rows], axis=-1).reshape(-1, 2))
