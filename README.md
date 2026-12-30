@@ -4,8 +4,7 @@
 that gain survive INT8 quantisation?
 
 **Status:** work in progress. YOLOX-S is trained on VisDrone with and without a P2 head, and
-both models run in C++ with ONNX Runtime. Next: INT8 quantisation, then tracking and a demo
-video.
+both models run in C++ with ONNX Runtime, in FP32 and INT8. Next: tracking and a demo video.
 
 | Before: trained on COCO only | After: fine-tuned on VisDrone |
 |---|---|
@@ -23,6 +22,29 @@ VisDrone validation set (548 images), 640×640 input, FP32.
 | YOLOX-S | COCO only | 5.19 | 8.87 | 1.64 | 8.31 | 30.66 |
 | YOLOX-S | VisDrone, 50 epochs | 19.77 | 35.49 | 10.76 | 29.67 | **44.66** |
 | YOLOX-S + P2 | VisDrone, 50 epochs | **20.67** | **38.23** | **11.82** | **30.37** | 41.75 |
+
+**The P2 head adds 1.06 points of AP_S (+10%), but costs 2.91 points on large objects.**
+Both models were trained once, with the same settings, so part of these gaps may be due to
+chance.
+
+| Without P2 | With P2 |
+|---|---|
+| ![Correct detections without P2](docs/images/without_p2.jpg) | ![Correct detections with P2, with the new ones in light blue](docs/images/with_p2.jpg) |
+
+*Light blue: objects that only the P2 model found. Over the whole image, it finds 44 of the 91
+objects instead of 26, with 15 wrong detections in both cases. Only correct detections are
+drawn. This is one of the images where P2 helps most, picked with `tools/find_examples.py`.
+Image: VisDrone2019-DET, validation set.*
+
+AP_S covers objects under 32×32 px in the original image: 69% of the objects in this set.
+Four VisDrone classes have no COCO equivalent (people, van, tricycle, awning-tricycle), so
+they count as 0 for the COCO model.
+
+**The C++ pipeline matches a Python reference** to within 0.01 AP, on 500 COCO images and
+on the 548 VisDrone images. Both are scored by the same script.
+
+Scores come from `tools/evaluate.py`: up to 500 detections per image, and ignored regions
+excluded. It follows the VisDrone rules but isn't the official toolkit.
 
 ### INT8 quantisation
 
@@ -42,20 +64,6 @@ convolution operations, brings the loss down to 0.32 AP (0.47 with P2).
 Calibrated on 300 training images with ModelOpt's entropy method. This setting was chosen
 on the validation set, among four.
 
-**The P2 head adds 1.06 points of AP_S (+10%), but costs 2.91 points on large objects.**
-Both models were trained once, with the same settings, so part of these gaps may be due to
-chance.
-
-AP_S covers objects under 32×32 px in the original image: 69% of the objects in this set.
-Four VisDrone classes have no COCO equivalent (people, van, tricycle, awning-tricycle), so
-they count as 0 for the COCO model.
-
-**The C++ pipeline matches a Python reference** to within 0.01 AP, on 500 COCO images and
-on the 548 VisDrone images. Both are scored by the same script.
-
-Scores come from `tools/evaluate.py`: up to 500 detections per image, and ignored regions
-excluded. It follows the VisDrone rules but isn't the official toolkit.
-
 ## What I found along the way
 
 - **YOLOX silently drops objects in crowded images.** It keeps 120 objects per training
@@ -64,11 +72,14 @@ excluded. It follows the VisDrone rules but isn't the official toolkit.
   `training/yolox_s_visdrone.py`.
 - **At 640 px, 44% of the objects are under 8 px on their short side**, smaller than one
   cell of YOLOX's finest grid. That is the reason for testing a P2 head.
+- **Most of the INT8 loss comes from the layers that output the box coordinates.** AP50 fell
+  much less than AP, which showed that objects were still found, but placed less precisely.
 
 ## The P2 head
 
 YOLOX predicts on three grids, with one cell every 8, 16 and 32 pixels. P2 adds a fourth,
-with one cell every 4 pixels, for 34,000 predicted boxes instead of 8,400.
+with one cell every 4 pixels, for 34,000 predicted boxes instead of 8,400. The cost is 2.3
+times more computation: 30.0 billion multiply-adds per image instead of 13.3.
 
 - `training/p2_pafpn.py` extends YOLOX's neck with one more step in each direction. YOLOX's
   own code isn't modified.
@@ -90,6 +101,7 @@ independent of it and unit-tested.
 |---|---|
 | `cpp/` | C++17 inference pipeline and its tests |
 | `training/` | Data preparation, P2 head, YOLOX configurations, ONNX export |
+| `quantization/` | INT8 quantisation with NVIDIA ModelOpt |
 | `tools/` | Dataset conversion, evaluation, comparison with the Python reference |
 | `tests/` | Python tests |
 
@@ -124,8 +136,7 @@ To try it without training, use the COCO model published by YOLOX:
 ## Reproduce the training
 
 On an RTX 4090, about 2 hours for the baseline and 3 with P2, with PyTorch 2.8.0 and a
-batch size of 8. YOLOX is used at
-commit `6ddff48`.
+batch size of 8. YOLOX is used at commit `6ddff48`.
 
 ```bash
 git clone https://github.com/Megvii-BaseDetection/YOLOX.git ../YOLOX
@@ -145,7 +156,32 @@ python training/export_onnx.py training/yolox_s_visdrone.py \
 ```
 
 For the P2 model, replace `yolox_s_visdrone` with `yolox_s_p2_visdrone` in the last two
-commands, and in the ones below.
+commands, and in the sections below.
+
+## Reproduce the INT8 models
+
+ModelOpt needs Python 3.11 or later and its own environment. This picks 300 training images,
+then quantises the baseline:
+
+```bash
+python3.12 -m venv .venv-quant
+.venv-quant/bin/pip install "nvidia-modelopt[onnx]==0.49.0" opencv-python-headless
+
+python - <<'EOF'
+import os, random, shutil
+source = "data/VisDrone2019-DET-train/images"
+random.seed(0)
+os.makedirs("data/calib", exist_ok=True)
+for name in random.sample(sorted(os.listdir(source)), 300):
+    shutil.copy(f"{source}/{name}", "data/calib")
+EOF
+
+.venv-quant/bin/python quantization/quantize.py models/yolox_s_visdrone.onnx data/calib \
+    models/yolox_s_visdrone_int8.onnx --method entropy --exclude '/head/reg_preds.*'
+```
+
+`--exclude` leaves the last layer of each box branch in FP32. The C++ programs run the INT8
+models without any change.
 
 ## Reproduce the scores
 
