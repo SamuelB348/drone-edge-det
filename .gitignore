@@ -13,3 +13,6 @@ outputs/
 # Personal working notes, not for the public repo
 CLAUDE.md
 docs/PLAN.md
+.venv-quant/
+
+!docs/images/*.jpg

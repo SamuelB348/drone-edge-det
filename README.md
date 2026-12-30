@@ -1,24 +1,32 @@
-# Small-object detection from drones on Jetson AGX Orin
+# Small-object detection from drones
 
-**Question:** for the same energy per image, which change detects small objects
-best (higher resolution, a P2 head, or distillation), and does the answer change
-between FP16 and INT8?
+**Question:** how much does a P2 detection head improve small-object detection, and does
+that gain survive INT8 quantisation?
 
-**Status:** work in progress. YOLOX-S is trained on VisDrone and runs in C++ with ONNX
-Runtime. Next: a P2 detection head, then TensorRT and energy measurements on the Jetson.
+**Status:** work in progress. YOLOX-S is trained on VisDrone with and without a P2 head, and
+both models run in C++ with ONNX Runtime. Next: INT8 quantisation, then tracking and a demo
+video.
 
 | Before: trained on COCO only | After: fine-tuned on VisDrone |
 |---|---|
 | ![Few objects detected](docs/images/before.jpg) | ![Many more objects detected](docs/images/after.jpg) |
 
-*YOLOX-S in C++, score above 0.3. This image was selected because the difference is
+*YOLOX-S without P2, in C++, score above 0.3. This image was selected because the difference is
 large; the table below gives the fair comparison. Image: VisDrone2019-DET, validation set.*
 
 ## Results
 
 VisDrone validation set (548 images), 640×640 input, FP32.
 
-"insert table"
+| Model | Trained on | AP | AP50 | AP_S | AP_M | AP_L |
+|---|---|---:|---:|---:|---:|---:|
+| YOLOX-S | COCO only | 5.19 | 8.87 | 1.64 | 8.31 | 30.66 |
+| YOLOX-S | VisDrone, 50 epochs | 19.77 | 35.49 | 10.76 | 29.67 | **44.66** |
+| YOLOX-S + P2 | VisDrone, 50 epochs | **20.67** | **38.23** | **11.82** | **30.37** | 41.75 |
+
+**The P2 head adds 1.06 points of AP_S (+10%), but costs 2.91 points on large objects.**
+Both models were trained once, with the same settings, so part of these gaps may be due to
+chance.
 
 AP_S covers objects under 32×32 px in the original image: 69% of the objects in this set.
 Four VisDrone classes have no COCO equivalent (people, van, tricycle, awning-tricycle), so
@@ -37,8 +45,18 @@ excluded. It follows the VisDrone rules but isn't the official toolkit.
   (measured on 96 augmented images). The limit is raised to 1000 in
   `training/yolox_s_visdrone.py`.
 - **At 640 px, 44% of the objects are under 8 px on their short side**, smaller than one
-  cell of YOLOX's finest grid. That is the reason for testing a P2 head and higher
-  resolutions.
+  cell of YOLOX's finest grid. That is the reason for testing a P2 head.
+
+## The P2 head
+
+YOLOX predicts on three grids, with one cell every 8, 16 and 32 pixels. P2 adds a fourth,
+with one cell every 4 pixels, for 34,000 predicted boxes instead of 8,400.
+
+- `training/p2_pafpn.py` extends YOLOX's neck with one more step in each direction. YOLOX's
+  own code isn't modified.
+- P2 comes last in the model's outputs. The other levels keep their numbers, so their
+  pretrained weights still load.
+- The C++ decoder recognises both kinds of model from the size of their output.
 
 ## How it works
 
@@ -47,16 +65,15 @@ image → letterbox → CHW float → model → decode → NMS → original coor
         └──── preprocess ────┘  backend  └────────── postprocess ─────────┘
 ```
 
-Only the backend depends on the inference engine: ONNX Runtime today, TensorRT next.
-Everything else is shared and unit-tested.
+Only the backend depends on the inference engine, ONNX Runtime. Everything else is
+independent of it and unit-tested.
 
 | Folder | Contents |
 |---|---|
 | `cpp/` | C++17 inference pipeline and its tests |
-| `training/` | Data preparation, YOLOX configuration, ONNX export |
+| `training/` | Data preparation, P2 head, YOLOX configurations, ONNX export |
 | `tools/` | Dataset conversion, evaluation, comparison with the Python reference |
 | `tests/` | Python tests |
-| `benchmarks/` | Latency, power and energy results (to come) |
 
 ## Run the C++ detector
 
@@ -88,7 +105,8 @@ To try it without training, use the COCO model published by YOLOX:
 
 ## Reproduce the training
 
-About 2 hours on an RTX 4090, with PyTorch 2.8.0 and a batch size of 8. YOLOX is used at
+On an RTX 4090, about 2 hours for the baseline and 3 with P2, with PyTorch 2.8.0 and a
+batch size of 8. YOLOX is used at
 commit `6ddff48`.
 
 ```bash
@@ -108,6 +126,9 @@ python training/export_onnx.py training/yolox_s_visdrone.py \
     outputs/yolox_s_visdrone/best_ckpt.pth models/yolox_s_visdrone.onnx
 ```
 
+For the P2 model, replace `yolox_s_visdrone` with `yolox_s_p2_visdrone` in the last two
+commands, and in the ones below.
+
 ## Reproduce the scores
 
 ```bash
@@ -121,9 +142,9 @@ python tools/compare_ap.py data/visdrone/annotations/val.json data/cpp.json data
 
 ## Rules
 
-- Calibrate INT8 on training images, tune on val, report on test-dev.
+- Calibrate INT8 on training images, never on validation images.
 - Score every backend with the same script.
-- Compare INT8 with FP16, in the same power mode.
+- Compare INT8 with FP32, for the same model and images.
 - Don't commit the dataset or trained weights.
 
 ## Credits
