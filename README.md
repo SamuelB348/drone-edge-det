@@ -48,21 +48,42 @@ excluded. It follows the VisDrone rules but isn't the official toolkit.
 
 ### INT8 quantisation
 
-| Model | Precision | AP | AP50 | AP_S | AP_M | AP_L |
-|---|---|---:|---:|---:|---:|---:|
-| YOLOX-S | FP32 | 19.77 | 35.49 | 10.76 | 29.67 | 44.66 |
-| YOLOX-S | INT8 | 19.45 | 35.04 | 10.59 | 29.21 | 45.77 |
-| YOLOX-S + P2 | FP32 | 20.67 | 38.23 | 11.82 | 30.37 | 41.75 |
-| YOLOX-S + P2 | INT8 | 20.20 | 37.57 | 11.53 | 29.86 | 41.01 |
-
 **Most of P2's gain on small objects survives INT8:** +0.94 AP_S, against +1.06 in FP32.
 
-Quantising every convolution cost 1.09 AP (1.35 with P2). Most of that came from the layers
-that output the box coordinates. Leaving only those in FP32, less than 0.1% of the
-convolution operations, brings the loss down to 0.32 AP (0.47 with P2).
+The differences from FP32 are in brackets. The share counts the convolution operations. The
+box branch is the part of the head that predicts the coordinates of the boxes.
 
-Calibrated on 300 training images with ModelOpt's entropy method. This setting was chosen
-on the validation set, among four.
+**YOLOX-S**
+
+| In INT8 | Share of the computation | AP | AP50 | AP_S | AP_M | AP_L |
+|---|---:|---:|---:|---:|---:|---:|
+| Nothing (FP32) | 0% | 19.77 | 35.49 | 10.76 | 29.67 | 44.66 |
+| Everything | 100% | 18.68 (−1.09) | 34.56 (−0.92) | 9.98 (−0.77) | 28.26 (−1.41) | 44.10 (−0.57) |
+| All but the box branch | 81% | 19.54 (−0.23) | 35.06 (−0.43) | 10.60 (−0.15) | 29.33 (−0.34) | 44.64 (−0.02) |
+| **All but the last layer of the box branch** | **> 99.9%** | 19.45 (−0.32) | 35.04 (−0.45) | 10.59 (−0.16) | 29.21 (−0.46) | 45.77 (+1.11) |
+
+**YOLOX-S + P2**
+
+| In INT8 | Share of the computation | AP | AP50 | AP_S | AP_M | AP_L |
+|---|---:|---:|---:|---:|---:|---:|
+| Nothing (FP32) | 0% | 20.67 | 38.23 | 11.82 | 30.37 | 41.75 |
+| Everything | 100% | 19.32 (−1.35) | 37.05 (−1.18) | 10.77 (−1.05) | 28.83 (−1.54) | 39.73 (−2.02) |
+| All but the box branch | 66% | 20.27 (−0.40) | 37.68 (−0.54) | 11.53 (−0.29) | 29.90 (−0.47) | 41.55 (−0.20) |
+| **All but the last layer of the box branch** | **> 99.9%** | 20.20 (−0.47) | 37.57 (−0.66) | 11.53 (−0.29) | 29.86 (−0.51) | 41.01 (−0.74) |
+
+How I got there:
+
+1. **Everything in INT8** cost 1.09 AP, and 1.35 with P2. In relative terms, AP fell about
+   twice as much as AP50 (5.5% against 2.6% for YOLOX-S). AP50 accepts loosely placed boxes,
+   so the objects were still found, but placed less precisely.
+2. **Leaving the box branch in FP32**, to test that idea, recovered 79% of the lost AP, and
+   70% with P2. But that branch is a large part of the computation: 19%, and 34% with P2.
+3. **Leaving only its last layer in FP32**, the one that outputs the coordinates, recovers
+   almost as much: 71%, and 65% with P2. More than 99.9% of the computation stays in INT8, so
+   this is the version I kept.
+
+Calibrated on 300 training images with ModelOpt's entropy method. The settings were compared
+on the validation set, so the final scores may be slightly optimistic.
 
 ## What I found along the way
 
@@ -72,8 +93,8 @@ on the validation set, among four.
   `training/yolox_s_visdrone.py`.
 - **At 640 px, 44% of the objects are under 8 px on their short side**, smaller than one
   cell of YOLOX's finest grid. That is the reason for testing a P2 head.
-- **Most of the INT8 loss comes from the layers that output the box coordinates.** AP50 fell
-  much less than AP, which showed that objects were still found, but placed less precisely.
+- **Most of the INT8 loss comes from the layers that output the box coordinates**, less than
+  0.1% of the computation. The steps are in the INT8 section above.
 
 ## The P2 head
 
