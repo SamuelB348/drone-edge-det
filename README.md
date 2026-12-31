@@ -53,15 +53,28 @@ The finest grid, P3, has 8-pixels wide cells, which is coarse for objects that a
 
 This adds a grid with 4-pixels wide cells, but the model needs 2.3 times more computation.
 
+## Tools & Methods
+
+**Inference.** The detection pipeline is written in C++17, with OpenCV for the images and ONNX Runtime to run the models. It covers everything around the model: resizing, decoding the output, non-maximum suppression (NMS) and conversion back to the original coordinates. the code is unit-tested with GoogleTest.
+
+**Training.** The P2 head and the fine-tuning are in Python, with PyTorch and the original YOLOX code. Both models start from the COCO weights and were trained on a rented RTX 4090 with the same settings (50 epochs, batch size 8, 640×640 input), so that only the P2 head differs.
+
+**Quantisation.** The models were converted to INT8 with NVIDIA's ModelOpt library, using 300 training images for calibration, and using the entropy method.
+
+**Evaluation.** Every model is run through the C++ pipeline and scored by the same script. To check the C++ code, I compared it with a Python reference: the scores match to within 0.01 AP.
+
 ## Results
+
+The first step was to fine-tune YOLOX (without the P2 head) on VisDrone, and check the difference with YOLOX trained only on COCO. Below is a comparison of the two models on a validation image from VisDrone, with a score threshold of 0.3.
 
 | Before: trained on COCO only | After: fine-tuned on VisDrone |
 |---|---|
 | ![Few objects detected](docs/images/before.jpg) | ![Many more objects detected](docs/images/after.jpg) |
 
-*YOLOX-S without P2, in C++, score above 0.3. This image was selected because the difference is
-large; the table below gives the fair comparison. Image: VisDrone2019-DET, validation set.*
+Note that COCO and Visdrone don't share exactly the same number or type of classes, the first has 80 classes while the latter has 10, and four VisDrone classes have no COCO equivalent (people, van, tricycle, awning-tricycle), so
+they count as 0 for the COCO model.
 
+The fair comparison is given int the table below :
 
 VisDrone validation set (548 images), 640×640 input, FP32.
 
@@ -69,24 +82,30 @@ VisDrone validation set (548 images), 640×640 input, FP32.
 |---|---|---:|---:|---:|---:|---:|
 | YOLOX-S | COCO only | 5.19 | 8.87 | 1.64 | 8.31 | 30.66 |
 | YOLOX-S | VisDrone, 50 epochs | 19.77 | 35.49 | 10.76 | 29.67 | **44.66** |
-| YOLOX-S + P2 | VisDrone, 50 epochs | **20.67** | **38.23** | **11.82** | **30.37** | 41.75 |
 
-**The P2 head adds 1.06 points of AP_S (+10%), but costs 2.91 points on large objects.**
-Both models were trained once, with the same settings, so part of these gaps may be due to
-chance.
+<"add a small analyze of this">
+
+The next step was to add the P2 head and see if there was any gain for AP_S. Below is a comparison on a validation image of YOLOX-S and YOLOX-S + P2. In light blue, objects that only the P2 model found:
 
 | Without P2 | With P2 |
 |---|---|
 | ![Correct detections without P2](docs/images/without_p2.jpg) | ![Correct detections with P2, with the new ones in light blue](docs/images/with_p2.jpg) |
 
-*Light blue: objects that only the P2 model found. Over the whole image, it finds 44 of the 91
+*Over the whole image, YOLOX-S + P2 finds 44 of the 91
 objects instead of 26, with 15 wrong detections in both cases. Only correct detections are
-drawn. This is one of the images where P2 helps most, picked with `tools/find_examples.py`.
-Image: VisDrone2019-DET, validation set.*
+drawn. This is one of the images where P2 helps most, picked with `tools/find_examples.py`.*
 
 AP_S covers objects under 32×32 px in the original image: 69% of the objects in this set.
-Four VisDrone classes have no COCO equivalent (people, van, tricycle, awning-tricycle), so
-they count as 0 for the COCO model.
+
+| Model | Trained on | AP | AP50 | AP_S | AP_M | AP_L |
+|---|---|---:|---:|---:|---:|---:|
+| YOLOX-S | COCO only | 5.19 | 8.87 | 1.64 | 8.31 | 30.66 |
+| YOLOX-S | VisDrone, 50 epochs | 19.77 | 35.49 | 10.76 | 29.67 | **44.66** |
+| YOLOX-S + P2 | VisDrone, 50 epochs | **20.67** | **38.23** | **11.82** | **30.37** | 41.75 |
+**The P2 head adds 1.06 points of AP_S (+10%), but costs 2.91 points on large objects.**
+Both models were trained once, with the same settings, so part of these gaps may be due to
+chance.
+
 
 **The C++ pipeline matches a Python reference** to within 0.01 AP, on 500 COCO images and
 on the 548 VisDrone images. Both are scored by the same script.
