@@ -38,6 +38,21 @@ The annotations also mark "ignored regions", where objects are too small or too 
 
 I trained the model on the training set and measured all the scores below on the validation set.
 
+## Model
+
+YOLOX-S has three parts:
+- **The backbone** extracts features from the image. Each level halves the resolution.
+- **The neck** mixes the levels in both directions (top-down and bottom-up). "Merge" joins two levels, then applies a block of convolutions.
+- **The head** predicts, for each grid cell, a box, a class and an objectness score.
+
+![YOLOX-S: the neck uses levels P3 to P5 of the backbone](docs/images/yolox_s.svg)
+
+The finest grid, P3, has 8-pixels wide cells, which is coarse for objects that are often smaller than that. The backbone already computes a finer level, P2, but the neck doesn't use it. I connected it and gave it its own head:
+
+![YOLOX-S with a P2 head: the added parts are in orange](docs/images/yolox_s_p2.svg)
+
+This adds a grid with 4-pixels wide cells, but the model needs 2.3 times more computation.
+
 ## Results
 
 | Before: trained on COCO only | After: fine-tuned on VisDrone |
