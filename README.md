@@ -6,7 +6,7 @@ In aerial images, a lot of "objects" (humans, vehicles, etc.) appear small. The 
 
 Possible solutions to work around this problem include fine-tuning the model on specific datasets (data change) or adding a fine-resolution head (model architecture change).
 
-Another problem is that the applications where detecting small objects is useful are often embedded, and models have to be deployed on SWaP-constrained (size, weight and power) target devices, while staying performant on the detection task. This often requires the models to be quantized or optimized or pruned.
+Another problem is that the applications where detecting small objects is useful are often embedded, and models have to be deployed on SWaP-constrained (size, weight and power) target devices, while staying performant on the detection task. This often requires the models to be quantised or optimised or pruned.
 
 Given all these elements, I started with a YOLOX-S (Small) model that was pretrained on the COCO dataset and tried the following:
 - fine-tuned it on VisDrone, a public dataset of drone images taken over streets and public spaces in China
@@ -55,7 +55,7 @@ This adds a grid with 4-pixels wide cells, but the model needs 2.3 times more co
 
 ## Tools & Methods
 
-**Inference:** The detection pipeline is written in C++17, with OpenCV for the images and ONNX Runtime to run the models. It covers everything around the model: resizing, decoding the output, non-maximum suppression (NMS) and conversion back to the original coordinates. the code is unit-tested with GoogleTest.
+**Inference:** The detection pipeline is written in C++17, with OpenCV for the images and ONNX Runtime to run the models. It covers everything around the model: resizing, decoding the output, non-maximum suppression (NMS) and conversion back to the original coordinates. The code is unit-tested with GoogleTest.
 
 **Training:** The P2 head and the fine-tuning are in Python, with PyTorch and the original YOLOX code. Both models start from the COCO weights and were trained on a rented RTX 4090 with the same settings (50 epochs, batch size 8, 640×640 input), so that only the P2 head differs.
 
@@ -65,25 +65,26 @@ This adds a grid with 4-pixels wide cells, but the model needs 2.3 times more co
 
 ## Results
 
+AP (average precision) measures how well objects are found and located, from 0 to 100. AP50 accepts loosely placed boxes. AP_S, AP_M and AP_L cover small, medium and large objects. Scores come from `tools/evaluate.py`, with up to 500 detections per image and ignored regions excluded. It follows the VisDrone rules but isn't the official toolkit.
+
 ### Fine-tuning on VisDrone
 
-The first step was to fine-tune YOLOX-S (without the P2 head) on VisDrone, and check the difference with YOLOX-S trained only on COCO. Below is a comparison of the two models on a validation image from VisDrone, with a score threshold of 0.3.
+The first step was to fine-tune YOLOX-S (without the P2 head) on VisDrone, and check the difference with YOLOX-S trained only on COCO. Below is a comparison of the two models on a validation image from VisDrone, with a score threshold of 0.3. This image was selected because the difference is large.
 
 | Before: trained on COCO only | After: fine-tuned on VisDrone |
 |---|---|
 | ![Few objects detected](docs/images/before.jpg) | ![Many more objects detected](docs/images/after.jpg) |
 
-*Note that COCO and Visdrone don't share exactly the same number or type of classes, the first has 80 classes while the latter has 10, and four VisDrone classes have no COCO equivalent (people, van, tricycle, awning-tricycle), so
-they count as 0 for the COCO model.*
+*Note that COCO and VisDrone don't share exactly the same number or type of classes: the former has 80 classes while the latter has 10, and four VisDrone classes have no COCO equivalent (people, van, tricycle, awning-tricycle), so they count as 0 for the COCO model.*
 
 The fair comparison is given in the table below (VisDrone validation set (548 images), 640×640 input, FP32):
 
 | Model | Trained on | AP | AP50 | AP_S | AP_M | AP_L |
 |---|---|---:|---:|---:|---:|---:|
 | YOLOX-S | COCO only | 5.19 | 8.87 | 1.64 | 8.31 | 30.66 |
-| YOLOX-S | VisDrone, 50 epochs | 19.77 | 35.49 | 10.76 | 29.67 | **44.66** |
+| YOLOX-S | VisDrone, 50 epochs | **19.77** | **35.49** | **10.76** | **29.67** | **44.66** |
 
-<"add a small analyze of this"> + "AP_S covers objects under 32×32 px in the original image: 69% of the objects in this set."
+Fine-tuning multiplies AP by 3.8, and the gain is largest where the COCO model was weakest: AP is 6.6 times higher on small objects, while only 1.5 times on large ones. Part of it comes from the four classes that the COCO model can't predict. As we can see, small objects remain the weak point after fine-tuning (10.76 AP_S against 44.66 AP_L), which is why I tried the P2 head.
 
 ### P2 head
 
@@ -93,9 +94,7 @@ The next step was to add the P2 head and see if there was any gain for AP_S. Bel
 |---|---|
 | ![Correct detections without P2](docs/images/without_p2.jpg) | ![Correct detections with P2, with the new ones in light blue](docs/images/with_p2.jpg) |
 
-*Over the whole image, YOLOX-S + P2 finds 44 of the 91
-objects instead of 26, with 15 wrong detections in both cases. Only correct detections are
-drawn. This is one of the images where P2 helps most, picked with `tools/find_examples.py`.*
+*Over the whole image, YOLOX-S + P2 finds 44 of the 91 objects instead of 26, with 15 wrong detections in both cases. Only correct detections are drawn. This is one of the images where P2 helps most, picked with `tools/find_examples.py`.*
 
 Adding the P2 head gave the following results:
 
@@ -105,23 +104,37 @@ Adding the P2 head gave the following results:
 | YOLOX-S | VisDrone, 50 epochs | 19.77 | 35.49 | 10.76 | 29.67 | **44.66** |
 | YOLOX-S + P2 | VisDrone, 50 epochs | **20.67** | **38.23** | **11.82** | **30.37** | 41.75 |
 
-**The P2 head adds 1.06 points of AP_S (+10%), but costs 2.91 points on large objects.**
-Note that both models (with and without P2) were trained once, with the same settings, so part of these gaps may be due to
-chance.
-
-Scores come from `tools/evaluate.py`: up to 500 detections per image, and ignored regions
-excluded. It follows the VisDrone rules but isn't the official toolkit.
+**The P2 head adds 1.06 points of AP_S (+10%), but costs 2.91 points on large objects.** Note that both models (with and without P2) were trained once, with the same settings, so part of these gaps may be due to chance.
 
 ### INT8 quantisation
 
-**Most of P2's gain on small objects survives INT8:** +0.94 AP_S, against +1.06 in FP32.
-
-The differences from FP32 are in brackets. The share counts the convolution operations. The
-box branch is the part of the head that predicts the coordinates of the boxes.
+I first quantised the whole network to INT8. I calibrated on 300 training images with ModelOpt's entropy method and got the following results:
 
 **YOLOX-S**
 
-| In INT8 | Share of the computation | AP | AP50 | AP_S | AP_M | AP_L |
+| Quantisation | AP | AP50 | AP_S | AP_M | AP_L |
+|---|---:|---:|---:|---:|---:|
+| Unquantised (FP32) | 19.77 | 35.49 | 10.76 | 29.67 | 44.66 |
+| Quantised (INT8) | 18.68 (−1.09) | 34.56 (−0.92) | 9.98 (−0.77) | 28.26 (−1.41) | 44.10 (−0.57) |
+
+**YOLOX-S + P2**
+
+| Quantisation | AP | AP50 | AP_S | AP_M | AP_L |
+|---|---:|---:|---:|---:|---:|
+| Unquantised (FP32) | 20.67 | 38.23 | 11.82 | 30.37 | 41.75 |
+| Quantised (INT8) | 19.32 (−1.35) | 37.05 (−1.18) | 10.77 (−1.05) | 28.83 (−1.54) | 39.73 (−2.02) |
+
+Quantisation costs 1.09 AP, and 1.35 with P2. In relative terms, AP fell about twice as much as AP50 (5.5% against 2.6% for YOLOX-S). Since AP50 accepts boxes placed more loosely, this suggests that the objects were still found, but placed less precisely.
+
+In order to test that idea, I tried leaving the box branch (the part of the head that predicts the coordinates) in FP32, quantising the rest of the network. This approach recovered 79% of the lost AP, and 70% with P2. But that branch represents a large part of the computation: 19%, and 34% with P2.
+
+Therefore, I tried leaving only the last layer of the box branch in FP32, the one that outputs the coordinates, and this recovers almost as much: 71%, and 65% with P2. But this time, more than 99.9% of the computation stays in INT8, so this is the preferred version.
+
+Results are shown below, with the differences from FP32 in brackets:
+
+**YOLOX-S**
+
+| Part in INT8 | Share of the computation in INT8 | AP | AP50 | AP_S | AP_M | AP_L |
 |---|---:|---:|---:|---:|---:|---:|
 | Nothing (FP32) | 0% | 19.77 | 35.49 | 10.76 | 29.67 | 44.66 |
 | Everything | 100% | 18.68 (−1.09) | 34.56 (−0.92) | 9.98 (−0.77) | 28.26 (−1.41) | 44.10 (−0.57) |
@@ -130,28 +143,20 @@ box branch is the part of the head that predicts the coordinates of the boxes.
 
 **YOLOX-S + P2**
 
-| In INT8 | Share of the computation | AP | AP50 | AP_S | AP_M | AP_L |
+| Part in INT8 | Share of the computation in INT8 | AP | AP50 | AP_S | AP_M | AP_L |
 |---|---:|---:|---:|---:|---:|---:|
 | Nothing (FP32) | 0% | 20.67 | 38.23 | 11.82 | 30.37 | 41.75 |
 | Everything | 100% | 19.32 (−1.35) | 37.05 (−1.18) | 10.77 (−1.05) | 28.83 (−1.54) | 39.73 (−2.02) |
 | All but the box branch | 66% | 20.27 (−0.40) | 37.68 (−0.54) | 11.53 (−0.29) | 29.90 (−0.47) | 41.55 (−0.20) |
 | **All but the last layer of the box branch** | **> 99.9%** | 20.20 (−0.47) | 37.57 (−0.66) | 11.53 (−0.29) | 29.86 (−0.51) | 41.01 (−0.74) |
 
-How I got there:
+*The share counts the convolution operations.*
 
-1. **Everything in INT8** cost 1.09 AP, and 1.35 with P2. In relative terms, AP fell about
-   twice as much as AP50 (5.5% against 2.6% for YOLOX-S). AP50 accepts loosely placed boxes,
-   so the objects were still found, but placed less precisely.
-2. **Leaving the box branch in FP32**, to test that idea, recovered 79% of the lost AP, and
-   70% with P2. But that branch is a large part of the computation: 19%, and 34% with P2.
-3. **Leaving only its last layer in FP32**, the one that outputs the coordinates, recovers
-   almost as much: 71%, and 65% with P2. More than 99.9% of the computation stays in INT8, so
-   this is the version I kept.
+On small objects, we can see that with the last method, **most of P2's gain survives INT8:** +0.94 AP_S, against +1.06 in FP32.
 
-Calibrated on 300 training images with ModelOpt's entropy method. The settings were compared
-on the validation set, so the final scores may be slightly optimistic.
+These settings were compared on the validation set, so the final scores may be slightly optimistic.
 
-## What I found along the way
+## Some findings
 
 - **YOLOX silently drops objects in crowded images.** It keeps 120 objects per training
   image. With mosaic augmentation on VisDrone, that would have removed 32% of the objects
@@ -161,18 +166,6 @@ on the validation set, so the final scores may be slightly optimistic.
   cell of YOLOX's finest grid. That is the reason for testing a P2 head.
 - **Most of the INT8 loss comes from the layers that output the box coordinates**, less than
   0.1% of the computation. The steps are in the INT8 section above.
-
-## The P2 head
-
-YOLOX predicts on three grids, with one cell every 8, 16 and 32 pixels. P2 adds a fourth,
-with one cell every 4 pixels, for 34,000 predicted boxes instead of 8,400. The cost is 2.3
-times more computation: 30.0 billion multiply-adds per image instead of 13.3.
-
-- `training/p2_pafpn.py` extends YOLOX's neck with one more step in each direction. YOLOX's
-  own code isn't modified.
-- P2 comes last in the model's outputs. The other levels keep their numbers, so their
-  pretrained weights still load.
-- The C++ decoder recognises both kinds of model from the size of their output.
 
 ## How it works
 
