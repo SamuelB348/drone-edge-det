@@ -1,10 +1,44 @@
 # Small-object detection from drones
 
-**Question:** how much does a P2 detection head improve small-object detection, and does
-that gain survive INT8 quantisation?
+In aerial images, a lot of "objects" (humans, vehicles, etc.) appear small. The ability of AI models to correctly detect such small objects in such views is therefore very relevant to some applications (especially search and rescue, traffic monitoring, surveillance and defence). Detection models trained on COCO often struggle on this task because:
+- the data they were trained on is taken from a third-person, eye-level perspective, where people or vehicles take up noticeable space in the picture
+- the model architectures are designed to draw bounding boxes around relatively medium-sized objects
 
-**Status:** work in progress. YOLOX-S is trained on VisDrone with and without a P2 head, and
-both models run in C++ with ONNX Runtime, in FP32 and INT8. Next: tracking and a demo video.
+Possible solutions to work around this problem include fine-tuning the model on specific datasets (data change) or adding a fine-resolution head (model architecture change).
+
+Another problem is that the applications where detecting small objects is useful are often embedded, and models have to be deployed on SWaP-constrained (size, weight and power) target devices, while staying performant on the detection task. This often requires the models to be quantized or optimized or pruned.
+
+Given all these elements, I started with a YOLOX-S (Small) model that was pretrained on the COCO dataset and tried the following:
+- fine-tuned it on VisDrone, a public dataset of drone images taken over streets and public spaces in China
+- added a P2 detection head to see how it improves small-object detection
+- quantised the model to INT8 to see if any accuracy improvement survives that quantisation
+
+Without an embedded device, I couldn't test the actual energy and latency gains of quantisation, but still got useful results on detection accuracy.
+
+## Dataset
+
+[VisDrone2019-DET](https://github.com/VisDrone/VisDrone-Dataset) contains street scenes filmed by drones in China, at different heights, angles and times of day. Every person and vehicle is labelled with a bounding box and one of 10 classes.
+
+| | Training | Validation |
+|---|---:|---:|
+| Images | 6,471 | 548 |
+| Labelled objects | 343,204 | 38,759 |
+| Objects per image, average | 53 | 71 |
+| Objects per image, maximum | 902 | 317 |
+| Small objects (area under 32×32 px) | 60.5% | 68.6% |
+| Medium objects | 34.0% | 28.7% |
+| Large objects (area of 96×96 px or more) | 5.5% | 2.8% |
+
+Three things make it difficult:
+- **The objects are tiny.** In the validation set, the median object is about 20 px wide and 25 px high. Once the image is resized to 640 px for the model, 44% of the objects are less than 8 px on their short side.
+- **The scenes are crowded.** Objects often overlap or hide each other, and a single image can contain hundreds of them.
+- **The classes are unbalanced.** Cars make up 42% of the training objects, and awning-tricycles less than 1%. Some classes are also very similar: "pedestrian" is a person standing or walking, while "people" covers those in any other position, such as sitting.
+
+The annotations also mark "ignored regions", where objects are too small or too dense to be labelled one by one. Detections in those regions aren't counted in the scores.
+
+I trained the model on the training set and measured all the scores below on the validation set.
+
+## Results
 
 | Before: trained on COCO only | After: fine-tuned on VisDrone |
 |---|---|
@@ -13,7 +47,6 @@ both models run in C++ with ONNX Runtime, in FP32 and INT8. Next: tracking and a
 *YOLOX-S without P2, in C++, score above 0.3. This image was selected because the difference is
 large; the table below gives the fair comparison. Image: VisDrone2019-DET, validation set.*
 
-## Results
 
 VisDrone validation set (548 images), 640×640 input, FP32.
 
