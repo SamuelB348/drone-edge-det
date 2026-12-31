@@ -47,11 +47,11 @@ YOLOX-S has three parts:
 
 ![YOLOX-S: the neck uses levels P3 to P5 of the backbone](docs/images/yolox_s.svg)
 
-The finest grid, P3, has 8-pixels wide cells, which is coarse for objects that are often smaller than that. The backbone already computes a finer level, P2, but the neck doesn't use it. I connected it and gave it its own head:
+The finest grid, P3, has 8-pixel-wide cells, which is coarse for objects that are often smaller than that. The backbone already computes a finer level, P2, but the neck doesn't use it. I connected it and gave it its own head:
 
 ![YOLOX-S with a P2 head: the added parts are in orange](docs/images/yolox_s_p2.svg)
 
-This adds a grid with 4-pixels wide cells, but the model needs 2.3 times more computation.
+This adds a grid with 4-pixel-wide cells, but the model needs 2.3 times more computation.
 
 ## Tools & Methods
 
@@ -59,7 +59,7 @@ This adds a grid with 4-pixels wide cells, but the model needs 2.3 times more co
 
 **Training:** The P2 head and the fine-tuning are in Python, with PyTorch and the original YOLOX code. Both models start from the COCO weights and were trained on a rented RTX 4090 with the same settings (50 epochs, batch size 8, 640×640 input), so that only the P2 head differs.
 
-**Quantisation:** The models were converted to INT8 with NVIDIA's ModelOpt library, using 300 training images for calibration, and using the entropy method.
+**Quantisation:** The models were converted to INT8 with NVIDIA's ModelOpt library, using 300 training images for calibration, and the entropy method.
 
 **Evaluation:** Every model is run through the C++ pipeline and scored by the same script. To check the C++ code, I compared it with a Python reference: the scores match to within 0.01 AP.
 
@@ -156,19 +156,18 @@ On small objects, we can see that with the last method, **most of P2's gain surv
 
 These settings were compared on the validation set, so the final scores may be slightly optimistic.
 
-## Some findings
+## Key findings
 
-- **YOLOX silently drops objects in crowded images.** It keeps 120 objects per training
-  image. With mosaic augmentation on VisDrone, that would have removed 32% of the objects
-  (measured on 96 augmented images). The limit is raised to 1000 in
-  `training/yolox_s_visdrone.py`.
-- **At 640 px, 44% of the objects are under 8 px on their short side**, smaller than one
-  cell of YOLOX's finest grid. That is the reason for testing a P2 head.
-- **Most of the INT8 loss comes from the layers that output the box coordinates**, less than
-  0.1% of the computation. The steps are in the INT8 section above.
+Here are some technical and practical findings (to take with caution as they apply for this case specifically):
+- **The training data matters more than the architecture.** Fine-tuning on VisDrone raised AP from 5.19 to 19.77. The P2 head then added 0.90.
+- **The P2 head helps where it was meant to, but at a price.** It adds 1.06 AP_S (+10%), but loses 2.91 AP on large objects and needs 2.3 times more computation.
+- **Most of that gain survives INT8.** P2 is still 0.94 AP_S ahead once both models are quantised. Even in INT8, the P2 model beats the original FP32 model on small objects (11.53 against 10.76 AP_S).
+- **Most of the INT8 loss comes from a tiny part of the network.** Leaving only the layers that output the box coordinates in FP32, less than 0.1% of the computation, recovers about two thirds of the lost AP.
+- **YOLOX silently drops objects in crowded images.** By default, it keeps at most 120 objects per training image. With mosaic augmentation (four images combined into one), that would have removed ~32% of the VisDrone objects (measured on 96 augmented images). I raised the limit to 1000 in `training/yolox_s_visdrone.py`.
 
-## How it works
+## The code
 
+The C++ detection pipeline works like this:
 ```
 image → letterbox → CHW float → model → decode → NMS → original coordinates
         └──── preprocess ────┘  backend  └────────── postprocess ─────────┘
@@ -176,6 +175,8 @@ image → letterbox → CHW float → model → decode → NMS → original coor
 
 Only the backend depends on the inference engine, ONNX Runtime. Everything else is
 independent of it and unit-tested.
+
+The repo is organised as follows: 
 
 | Folder | Contents |
 |---|---|
@@ -185,7 +186,7 @@ independent of it and unit-tested.
 | `tools/` | Dataset conversion, evaluation, comparison with the Python reference |
 | `tests/` | Python tests |
 
-## Run the C++ detector
+### Run the C++ detector
 
 Tested on Ubuntu 22.04. Install the dependencies and ONNX Runtime 1.22:
 
@@ -213,7 +214,7 @@ ctest --test-dir build --output-on-failure
 To try it without training, use the COCO model published by YOLOX:
 [yolox_s.onnx](https://github.com/Megvii-BaseDetection/YOLOX/releases/download/0.1.1rc0/yolox_s.onnx).
 
-## Reproduce the training
+### Reproduce the training
 
 On an RTX 4090, about 2 hours for the baseline and 3 with P2, with PyTorch 2.8.0 and a
 batch size of 8. YOLOX is used at commit `6ddff48`.
@@ -238,7 +239,7 @@ python training/export_onnx.py training/yolox_s_visdrone.py \
 For the P2 model, replace `yolox_s_visdrone` with `yolox_s_p2_visdrone` in the last two
 commands, and in the sections below.
 
-## Reproduce the INT8 models
+### Reproduce the INT8 models
 
 ModelOpt needs Python 3.11 or later and its own environment. This picks 300 training images,
 then quantises the baseline:
@@ -263,7 +264,7 @@ EOF
 `--exclude` leaves the last layer of each box branch in FP32. The C++ programs run the INT8
 models without any change.
 
-## Reproduce the scores
+### Reproduce the scores
 
 ```bash
 pip install -r requirements.txt
@@ -273,13 +274,6 @@ IMAGES=data/VisDrone2019-DET-val/images
 python tools/yolox_reference.py models/yolox_s_visdrone.onnx $IMAGES data/ref.json
 python tools/compare_ap.py data/visdrone/annotations/val.json data/cpp.json data/ref.json
 ```
-
-## Rules
-
-- Calibrate INT8 on training images, never on validation images.
-- Score every backend with the same script.
-- Compare INT8 with FP32, for the same model and images.
-- Don't commit the dataset or trained weights.
 
 ## Credits
 
